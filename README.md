@@ -1,35 +1,42 @@
 # Job Please
 
-Job Please searches Indeed and LinkedIn with JobSpy and ranks the listings against your resume with Google Gemma 4 26B-A4B on Amazon Bedrock.
+Job Please finds listings on Indeed and LinkedIn with JobSpy and ranks them against your resume with Google Gemma 4 26B-A4B on Amazon Bedrock. It runs locally for one user.
 
-## Run locally
+## Start the app
 
-From the project directory in PowerShell with Python 3.12 installed:
+With Docker Desktop running, open PowerShell in the project directory and run:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m streamlit run app.py
+docker compose up -d --build
 ```
 
-Open [Job Please](http://127.0.0.1:8501). The app binds to localhost. The search defaults to Singapore, and the location and Indeed country are editable.
+Open [Job Please](http://127.0.0.1:8080). React and the Django API share that origin. The API and PostgreSQL stay on the Compose network. Compose runs migrations before starting the API and worker.
 
-## Enable Bedrock ranking
+## Enable ranking
 
-Set `AWS_BEARER_TOKEN_BEDROCK` to an Amazon Bedrock API key for a principal with Mantle inference access. In PowerShell 7, you can enter it without echoing it or putting it into command history:
+Job search works without AWS credentials. For ranking, use a Bedrock API key with Mantle inference access. In PowerShell 7, enter the key without echoing it:
 
 ```powershell
 $env:AWS_BEARER_TOKEN_BEDROCK = Read-Host "Bedrock API key" -MaskInput
-$env:AWS_REGION = "us-east-1"
-.\.venv\Scripts\python.exe -m streamlit run app.py
+docker compose up -d worker
 ```
 
-The app defaults to `us-east-1` and model `google.gemma-4-26b-a4b`. It uses Chat Completions on the model's Bedrock Mantle `/openai/v1` route. The AWS model card lists supported regions. The `AmazonBedrockMantleInferenceAccess` managed policy is one way to grant the required access. [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-google-gemma-4-26b-a4b.html) · [AWS inference permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/inference.html)
+Only the worker receives the key. The default model is `google.gemma-4-26b-a4b` in `us-east-1`. To use another supported region, set `AWS_REGION` before running `docker compose up -d` so both the API and worker see it. [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-google-gemma-4-26b-a4b.html) · [AWS inference permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/inference.html)
 
-## Use the app
+## Search and rank
 
-1. Upload a PDF or DOCX up to 10 MB, or paste text. Review the editable preview and remove personal details you prefer to keep local. The app redacts common email addresses, phone numbers, and links.
-2. Search for jobs using a title or keywords, location, date range, and one or both job boards. The app requests up to 20 listings per board, merges clear duplicates, and keeps the links. It shows errors for individual boards.
-3. Click **Rank matches** to send the redacted resume and up to 20 unassessed listings with usable descriptions to Bedrock. Each listing uses one API call. If more listings remain, click again to rank the next batch. Assessments show the fit label and highlight supported requirements, partial evidence, and gaps in the resume.
+1. Enter a title or keywords, location, date range, and job boards. Search defaults to Singapore. Results include original links, and the app shows when a board returns partial results.
+2. Choose or drop in a PDF or DOCX up to 10 MB, or paste your resume. Edit the preview to remove details you want to keep private. The app automatically redacts common email addresses, phone numbers, and links.
+3. Select **Rank matches** to send the redacted text and up to 20 unassessed listings to Bedrock. The worker checks each listing separately. Expand a result to see requirements, gaps, and verified resume quotes. Select **Rank matches** again for the next batch.
 
-The resume file and text stay in the browser session and app memory until you clear the resume or end the session. SQLite keeps the latest search and completed assessments in `data/job-please.sqlite3`. Cached assessments can contain resume quotes. **Clear resume and cached matches** removes the current resume and all saved assessments from the app.
+Refreshing restores the latest search, ranking progress, and saved assessments. The editable resume draft lives in browser memory. PostgreSQL holds the worker's redacted copy until the batch finishes, fails, is cancelled, or expires after one hour. If the worker is stopped when a batch expires, it clears the copy when it restarts. **Clear resume and matches** removes the draft and cached assessments and cancels queued or active ranking. The app keeps job listings. A request already sent to Bedrock may finish there, and the app discards its result.
+
+## Run checks and stop the app
+
+```powershell
+docker compose exec -T api python manage.py test job_please --noinput
+docker compose logs --tail 50 api worker
+docker compose stop
+```
+
+PostgreSQL data persists in the Compose volume. The prior SQLite database at `data/job-please.sqlite3`, if present, remains a separate archive. The legacy Streamlit app is still available through `app.py` with `requirements-streamlit.txt`.

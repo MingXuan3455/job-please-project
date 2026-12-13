@@ -31,7 +31,7 @@ class SearchResult(BaseModel):
 
 
 def _text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
+    return value.replace("\x00", "").strip() if isinstance(value, str) else ""
 
 
 def _posting_url(url: str) -> str:

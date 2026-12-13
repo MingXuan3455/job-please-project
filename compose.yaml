@@ -1,0 +1,56 @@
+x-python: &python
+  image: job-please-python:local
+  pull_policy: never
+  environment: &python-env
+    POSTGRES_HOST: db
+    AWS_REGION: ${AWS_REGION:-us-east-1}
+    JOB_PLEASE_BEDROCK_MODEL: ${JOB_PLEASE_BEDROCK_MODEL:-google.gemma-4-26b-a4b}
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: job_please
+      POSTGRES_USER: job_please
+      POSTGRES_PASSWORD: job_please_local
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U job_please -d job_please"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *python
+    build: .
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *python
+    command: ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "job_please.wsgi"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+  worker:
+    <<: *python
+    command: ["python", "manage.py", "run_worker"]
+    environment:
+      <<: *python-env
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+  frontend:
+    build: frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

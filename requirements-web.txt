@@ -1,0 +1,4 @@
+-r requirements.txt
+Django>=5.2,<5.3
+psycopg[binary]>=3.2,<4
+gunicorn>=23,<25
